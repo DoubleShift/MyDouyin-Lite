@@ -126,28 +126,33 @@ fun MainShell(repo: CoreRepository) {
 private fun BottomTabBar(selected: Int, onSelect: (Int) -> Unit) {
     Row(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .background(DBackground)
             .navigationBarsPadding(),
         horizontalArrangement = Arrangement.spacedBy(0.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // RowScope 内可用 weight 均分四槽
-        Box(Modifier.weight(1f)) { TabItem("首页", Icons.Default.Home, selected == 0) { onSelect(0) } }
-        Box(Modifier.weight(1f)) { TabItem("历史", Icons.Default.History, selected == 1) { onSelect(1) } }
-        Box(Modifier.weight(1f)) { TabItem("设置", Icons.Default.Settings, selected == 2) { onSelect(2) } }
-        Box(Modifier.weight(1f)) { TabItem("我的", Icons.Default.Person, selected == 3) { onSelect(3) } }
+        TabItem("首页", Icons.Default.Home, selected == 0, Modifier.weight(1f)) { onSelect(0) }
+        TabItem("历史", Icons.Default.History, selected == 1, Modifier.weight(1f)) { onSelect(1) }
+        TabItem("设置", Icons.Default.Settings, selected == 2, Modifier.weight(1f)) { onSelect(2) }
+        TabItem("我的", Icons.Default.Person, selected == 3, Modifier.weight(1f)) { onSelect(3) }
     }
 }
 
 @Composable
-private fun TabItem(label: String, icon: ImageVector, active: Boolean, onClick: () -> Unit) {
+private fun TabItem(
+    label: String,
+    icon: ImageVector,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     val color = if (active) DAccent else DText3
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = modifier
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp)
     ) {
