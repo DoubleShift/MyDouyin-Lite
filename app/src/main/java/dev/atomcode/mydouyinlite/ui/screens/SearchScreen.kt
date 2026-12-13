@@ -50,6 +50,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +80,7 @@ fun SearchScreen(
 ) {
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
 
     var input by remember { mutableStateOf("") }
     var hot by remember { mutableStateOf<List<DyHotItem>>(emptyList()) }
@@ -92,7 +94,10 @@ fun SearchScreen(
 
     suspend fun search(kw: String, reset: Boolean) {
         if (reset) {
+            // 先切到结果页给出加载态，出错时错误才有地方显示
             seenIds.clear()
+            results = emptyList()
+            keyword = kw
             loading = true
             error = null
         } else {
@@ -101,7 +106,6 @@ fun SearchScreen(
         try {
             val fresh = repo.dySearch(kw, reset).filter { it.isVideoLike && seenIds.add(it.id) }
             results = if (reset) fresh else results + fresh
-            keyword = kw
             error = if (reset && fresh.isEmpty()) "没有搜到「$kw」相关的视频" else null
         } catch (t: Throwable) {
             error = t.message ?: "搜索失败"
@@ -114,6 +118,7 @@ fun SearchScreen(
     fun submit() {
         val kw = input.trim()
         if (kw.isEmpty()) return
+        keyboard?.hide()
         scope.launch { search(kw, reset = true) }
     }
 

@@ -2,6 +2,8 @@ package dev.atomcode.mydouyinlite.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -154,7 +156,10 @@ fun DouyinSourceScreen(
         if (tabs.isNotEmpty()) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 6.dp)
                     .padding(bottom = 12.dp)
             ) {
                 tabs.forEach { tab ->
@@ -164,6 +169,8 @@ fun DouyinSourceScreen(
                         fontSize = 13.sp,
                         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (sel) DAccent else DText2,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
                             .background(if (sel) DAccentWeak else DSurface)

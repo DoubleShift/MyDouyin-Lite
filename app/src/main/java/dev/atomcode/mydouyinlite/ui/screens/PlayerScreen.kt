@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -497,7 +498,7 @@ private fun CommentsSheet(
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
-        Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.75f)) {
+        Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f).navigationBarsPadding()) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                 Text(
                     "评论 ${formatCount(video.comments)}",
