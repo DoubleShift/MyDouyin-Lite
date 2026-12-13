@@ -73,7 +73,7 @@ fun FeedScreen(
         while (tries < 3) {
             runCatching { repo.dyPicks(0, reset && tries == 0) }
                 .onSuccess { list ->
-                    fresh = fresh + list.filter { v -> v.isFeedLike && seen.add(v.id) }
+                    fresh = fresh + list.items.filter { v -> v.isFeedLike && seen.add(v.id) }
                 }
                 .onFailure { if (fresh.isEmpty()) throw it }
             tries++
@@ -150,7 +150,7 @@ fun FeedScreen(
                 state = pagerState,
                 // 相邻一页提前组合出来，播放页会据此预起播
                 beyondBoundsPageCount = 1,
-                key = { videos[it].id },
+                key = { i -> videos[i].id },
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 PlayerPage(
