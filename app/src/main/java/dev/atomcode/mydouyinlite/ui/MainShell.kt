@@ -56,7 +56,8 @@ fun MainShell(repo: CoreRepository) {
 
     MyDouyinLiteTheme {
         var selectedTab by rememberSaveable { mutableStateOf(0) }
-        var inDouyinSource by remember { mutableStateOf(false) }
+        // 只有一个源可用时直接进抖音源首页，跳过磁贴导航
+        var inDouyinSource by rememberSaveable { mutableStateOf(true) }
         var playerPlaylist by remember { mutableStateOf<List<DyVideo>?>(null) }
         var playerStartIndex by remember { mutableStateOf(0) }
         var playerSourceLabel by rememberSaveable { mutableStateOf("推荐") }
