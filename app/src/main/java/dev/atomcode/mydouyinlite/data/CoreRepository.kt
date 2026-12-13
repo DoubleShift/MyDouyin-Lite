@@ -97,6 +97,10 @@ class CoreRepository {
     // --- 登录 ---
     suspend fun dySelf(): DySelfResponse = get("/api/dy/self")
 
+    /** 把 WebView 里拿到的整串 Cookie 交给核心保存 */
+    suspend fun dySaveCookies(cookieString: String): DySelfResponse =
+        post("/api/dy/cookies", """{"cookieString":${json.encodeToString(cookieString)}}""")
+
     suspend fun dyQrStart(): DyQrStart = get("/api/dy/qr/start")
 
     suspend fun dyQrPoll(token: String): DyQrStatus =
