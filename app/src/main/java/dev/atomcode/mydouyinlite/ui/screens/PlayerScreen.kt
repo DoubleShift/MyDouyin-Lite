@@ -441,7 +441,7 @@ private fun fmtMs(ms: Long): String {
 /**
  * 评论面板：底部弹出，评论列表触底翻页；点击带回复的评论原地展开回复。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CommentsSheet(
     video: DyVideo,
