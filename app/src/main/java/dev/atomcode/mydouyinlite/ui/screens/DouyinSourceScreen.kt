@@ -237,9 +237,13 @@ fun DouyinSourceScreen(
 internal val DyVideo.isVideoLike: Boolean
     get() = !isLive && playUrl.isNotBlank()
 
-// 适合全屏竖刷的：可播且是竖屏（没有宽高信息的也放进来）
+// 适合全屏竖刷的：可播且是竖屏。优先用宽高；没有宽高时看比例标记（1080p/720p 是横屏，1280 等是竖屏）
 internal val DyVideo.isFeedLike: Boolean
-    get() = isVideoLike && (width <= 0 || height <= 0 || height >= width)
+    get() = isVideoLike && when {
+        width > 0 && height > 0 -> height >= width
+        ratio.isNotBlank() -> !ratio.endsWith("p")
+        else -> true
+    }
 
 internal fun formatCount(n: Long): String = when {
     n >= 100_000_000 -> String.format("%.1f亿", n / 100_000_000.0)

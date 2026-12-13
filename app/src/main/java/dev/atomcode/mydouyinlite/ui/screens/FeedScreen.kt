@@ -171,6 +171,7 @@ fun FeedScreen(
                         commentsOpen = true
                     },
                     isNext = pagerState.currentPage + 1 == page,
+                    verticalGestures = false,
                     onEnded = {
                         if (pagerState.currentPage == page && page < videos.lastIndex) {
                             scope.launch { pagerState.animateScrollToPage(page + 1) }

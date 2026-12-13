@@ -157,6 +157,9 @@ pub struct DyVideo {
     pub play_url: String,
     pub width: i32,
     pub height: i32,
+    /// 画面比例标记（如 1080p / 720p / 1280），宽高缺失时用来判断横竖屏
+    #[serde(default)]
+    pub ratio: String,
     pub duration_ms: i64,
     pub likes: i64,
     pub comments: i64,
@@ -1299,6 +1302,7 @@ fn parse_videos(list: &[Value]) -> Vec<DyVideo> {
                         play_url: String::new(),
                         width: photos.first().map(|p| p.width).unwrap_or(0),
                         height: photos.first().map(|p| p.height).unwrap_or(0),
+                        ratio: String::new(),
                         duration_ms,
                         likes,
                         comments,
@@ -1338,6 +1342,7 @@ fn parse_videos(list: &[Value]) -> Vec<DyVideo> {
             play_url,
             width,
             height,
+            ratio: vid.get("ratio").and_then(|v| v.as_str()).unwrap_or("").to_string(),
             duration_ms,
             likes,
             comments,
@@ -1743,6 +1748,7 @@ fn parse_live_room(rm: &Value, on_air: bool) -> Option<DyVideo> {
         play_url: chosen_hls.clone(),
         width: 0,
         height: 0,
+        ratio: String::new(),
         duration_ms: 0,
         likes: 0,
         comments: 0,

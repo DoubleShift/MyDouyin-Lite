@@ -168,7 +168,9 @@ internal fun PlayerPage(
     onOpenComments: () -> Unit,
     // 刷视频流用：isNext 时提前起播缓冲下一条；播完回调 onEnded 让外层翻页
     isNext: Boolean = false,
-    onEnded: (() -> Unit)? = null
+    onEnded: (() -> Unit)? = null,
+    // 竖向翻页的刷视频流里，竖滑要留给翻页，关掉亮度/音量手势
+    verticalGestures: Boolean = true
 ) {
     val context = LocalContext.current
     var proxyUrl by remember(video.id) { mutableStateOf<String?>(null) }
@@ -322,7 +324,7 @@ internal fun PlayerPage(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(video.id, activity) {
+                .pointerInput(video.id, activity, verticalGestures) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val startX = down.position.x
@@ -348,6 +350,8 @@ internal fun PlayerPage(
                             if (mode == 0) {
                                 if (abs(dx) < slop && abs(dy) < slop) continue
                                 mode = if (abs(dx) > abs(dy)) 3 else if (startX < w * 0.4f) 1 else 2
+                                // 竖滑归翻页器管：不消费、直接退出，让外层翻到下一条
+                                if (!verticalGestures && mode != 3) break
                                 when (mode) {
                                     1 -> base = activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0f }
                                         ?: (systemBrightness(context) / 255f)

@@ -23,6 +23,8 @@ data class DyVideo(
     val playUrl: String = "",
     val width: Int = 0,
     val height: Int = 0,
+    /** 画面比例标记，如 1080p / 720p / 1280 */
+    val ratio: String = "",
     val durationMs: Long = 0,
     val likes: Long = 0,
     val comments: Long = 0,
