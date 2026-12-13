@@ -148,8 +148,6 @@ fun FeedScreen(
             }
             else -> VerticalPager(
                 state = pagerState,
-                // 相邻一页提前组合出来，播放页会据此预起播
-                beyondBoundsPageCount = 1,
                 key = { i -> videos[i].id },
                 modifier = Modifier.fillMaxSize()
             ) { page ->
