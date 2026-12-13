@@ -6,6 +6,8 @@ import android.content.ContextWrapper
 import android.media.AudioManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.animation.core.Animatable
+import androidx.animation.core.tween
 import androidx.annotation.OptIn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.background
@@ -55,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -156,13 +159,16 @@ private class GestureHud(val text: String, val progress: Float)
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun PlayerPage(
+internal fun PlayerPage(
     video: DyVideo,
     isActive: Boolean,
     sourceLabel: String,
     repo: CoreRepository,
     historyStore: HistoryStore,
-    onOpenComments: () -> Unit
+    onOpenComments: () -> Unit,
+    // 刷视频流用：isNext 时提前起播缓冲下一条；播完回调 onEnded 让外层翻页
+    isNext: Boolean = false,
+    onEnded: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var proxyUrl by remember(video.id) { mutableStateOf<String?>(null) }
@@ -173,9 +179,64 @@ private fun PlayerPage(
     var player by remember(video.id) { mutableStateOf<ExoPlayer?>(null) }
     var hud by remember(video.id) { mutableStateOf<GestureHud?>(null) }
 
+    // 双击点赞（本地状态，不提交到抖音）
+    val tapScope = rememberCoroutineScope()
+    var tapJob by remember(video.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var lastTapAt by remember(video.id) { mutableStateOf(0L) }
+    var liked by remember(video.id) { mutableStateOf(false) }
+    var burst by remember(video.id) { mutableStateOf(0) }
+    var heartOn by remember(video.id) { mutableStateOf(false) }
+    val heartScale = remember(video.id) { Animatable(0.6f) }
+
+    // 进度
+    var progPos by remember(video.id) { mutableStateOf(0L) }
+    var progDur by remember(video.id) { mutableStateOf(0L) }
+
     fun togglePlay() {
         isPlaying = !isPlaying
         showCenterPlay = !isPlaying
+    }
+
+    fun handleTap() {
+        val now = System.currentTimeMillis()
+        if (now - lastTapAt < 280) {
+            // 双击：点赞并冒爱心
+            tapJob?.cancel()
+            lastTapAt = 0
+            liked = !liked
+            if (liked) burst++
+        } else {
+            // 单击：稍等一下确认不是双击，再暂停/继续
+            lastTapAt = now
+            tapJob?.cancel()
+            tapJob = tapScope.launch {
+                kotlinx.coroutines.delay(280)
+                togglePlay()
+            }
+        }
+    }
+
+    LaunchedEffect(burst) {
+        if (burst > 0) {
+            heartOn = true
+            heartScale.snapTo(0.6f)
+            heartScale.animateTo(1.3f, tween(220))
+            kotlinx.coroutines.delay(260)
+            heartScale.animateTo(1.7f, tween(180))
+            heartOn = false
+        }
+    }
+
+    // 播放进度，每半秒刷一次
+    LaunchedEffect(isActive, player) {
+        while (isActive && player != null) {
+            val d = player?.duration ?: 0L
+            if (d > 0) {
+                progPos = (player?.currentPosition ?: 0L).coerceIn(0L, d)
+                progDur = d
+            }
+            kotlinx.coroutines.delay(500)
+        }
     }
 
     // 窗口亮度（仅本窗口生效，退出播放页恢复跟随系统）
@@ -185,26 +246,32 @@ private fun PlayerPage(
     }
     val audioManager = remember(context) { context.getSystemService(AudioManager::class.java) }
 
-    // 起播：经核心注册代理路由（带抖音 Referer），成功后记入观看历史
-    LaunchedEffect(isActive, video.id) {
-        if (isActive && proxyUrl == null && video.playUrl.isNotBlank()) {
+    // 起播：经核心注册代理路由（带抖音 Referer）。当前页或下一页都提前准备
+    LaunchedEffect(isActive, isNext, video.id) {
+        if ((isActive || isNext) && proxyUrl == null && video.playUrl.isNotBlank()) {
             error = null
             runCatching { repo.dyPlay(video.playUrl) }
                 .onSuccess { res ->
                     routeId = res.routeId
                     proxyUrl = res.proxyUrl
-                    historyStore.add(
-                        HistoryItem(
-                            id = video.id,
-                            title = video.desc,
-                            author = video.author,
-                            cover = video.cover.ifBlank { video.poster },
-                            durMs = video.durationMs,
-                            at = System.currentTimeMillis()
-                        )
-                    )
                 }
                 .onFailure { error = it.message ?: "起播失败" }
+        }
+    }
+
+    // 真正看到这一条时才记入观看历史
+    LaunchedEffect(isActive, proxyUrl) {
+        if (isActive && proxyUrl != null) {
+            historyStore.add(
+                HistoryItem(
+                    id = video.id,
+                    title = video.desc,
+                    author = video.author,
+                    cover = video.cover.ifBlank { video.poster },
+                    durMs = video.durationMs,
+                    at = System.currentTimeMillis()
+                )
+            )
         }
     }
 
@@ -227,7 +294,8 @@ private fun PlayerPage(
                 isActive = isActive,
                 isPlayingRequested = isPlaying,
                 onError = { error = it },
-                onPlayerReady = { player = it }
+                onPlayerReady = { player = it },
+                onEnded = { if (onEnded != null) onEnded.invoke() }
             )
         } else if (error != null) {
             Column(
@@ -273,7 +341,7 @@ private fun PlayerPage(
                             val dy = change.position.y - startY
                             if (!change.pressed) {
                                 if (mode == 3) player?.seekTo(seekTarget)
-                                else if (mode == 0) togglePlay()
+                                else if (mode == 0) handleTap()
                                 hud = null
                                 break
                             }
@@ -350,6 +418,23 @@ private fun PlayerPage(
             }
         }
 
+        // 双击点赞的爱心
+        if (heartOn) {
+            Text(
+                "\u2764",
+                fontSize = 76.sp,
+                color = Color(0xE6FF2D55),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(bottom = 80.dp)
+                    .graphicsLayer {
+                        scaleX = heartScale.value
+                        scaleY = heartScale.value
+                        alpha = if (heartScale.value > 1.3f) (1f - (heartScale.value - 1.3f) / 0.4f).coerceIn(0f, 1f) else 1f
+                    }
+            )
+        }
+
         // 暂停时中央播放键（设计稿 dp-center）
         if (!isPlaying && proxyUrl != null) {
             Box(
@@ -370,7 +455,15 @@ private fun PlayerPage(
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 200.dp)
         ) {
-            RailItem("\u2665", formatCount(video.likes), Color(0xFFFF4D6A))
+            RailItem(
+                if (liked) "\u2764" else "\u2665",
+                formatCount(video.likes + if (liked) 1 else 0),
+                if (liked) Color(0xFFFF2D55) else Color(0xFFFF4D6A),
+                onClick = {
+                    liked = !liked
+                    if (liked) burst++
+                }
+            )
             RailItem("\uD83D\uDCAC", formatCount(video.comments), Color.White, onClick = onOpenComments)
             RailItem("\u2605", formatCount(video.collects), Color.White)
             RailItem("\u2197", "分享", Color.White)
@@ -386,7 +479,18 @@ private fun PlayerPage(
                 )
                 .padding(start = 16.dp, end = 16.dp, top = 52.dp, bottom = 18.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // 进度条 + 时间
+            val frac = if (progDur > 0) (progPos.toFloat() / progDur).coerceIn(0f, 1f) else 0f
+            Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color(0x33FFFFFF))) {
+                Box(modifier = Modifier.fillMaxWidth(frac).height(2.dp).background(Color.White))
+            }
+            Text(
+                if (progDur > 0) "${fmtMs(progPos)} / ${fmtMs(progDur)}" else "",
+                fontSize = 10.sp,
+                color = Color(0x99FFFFFF),
+                modifier = Modifier.align(Alignment.End).padding(top = 4.dp)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF1E2430))
@@ -456,7 +560,7 @@ private fun fmtMs(ms: Long): String {
  */
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CommentsSheet(
+internal fun CommentsSheet(
     video: DyVideo,
     repo: CoreRepository,
     onDismiss: () -> Unit
@@ -660,7 +764,8 @@ private fun ExoPlayerSurface(
     isActive: Boolean,
     isPlayingRequested: Boolean,
     onError: (String) -> Unit,
-    onPlayerReady: (ExoPlayer?) -> Unit
+    onPlayerReady: (ExoPlayer?) -> Unit,
+    onEnded: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val player = remember(url, context) {
@@ -698,6 +803,11 @@ private fun ExoPlayerSurface(
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 onError(error.errorCodeName.ifBlank { "播放错误" })
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                // 播完自动滑到下一条（只在当前页触发）
+                if (playbackState == Player.STATE_ENDED && isActive) onEnded()
             }
         }
         player.addListener(listener)

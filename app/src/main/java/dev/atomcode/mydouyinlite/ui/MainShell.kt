@@ -35,6 +35,7 @@ import dev.atomcode.mydouyinlite.data.CoreRepository
 import dev.atomcode.mydouyinlite.data.HistoryStore
 import dev.atomcode.mydouyinlite.data.model.DyVideo
 import dev.atomcode.mydouyinlite.ui.screens.DouyinSourceScreen
+import dev.atomcode.mydouyinlite.ui.screens.FeedScreen
 import dev.atomcode.mydouyinlite.ui.screens.HistoryScreen
 import dev.atomcode.mydouyinlite.ui.screens.LoginWebViewScreen
 import dev.atomcode.mydouyinlite.ui.screens.LauncherScreen
@@ -77,6 +78,17 @@ fun MainShell(repo: CoreRepository) {
             return@MyDouyinLiteTheme
         }
 
+        // 刷视频流：打开即进，全屏覆盖；左上角进入网格/历史/设置
+        var inFeed by rememberSaveable { mutableStateOf(true) }
+        if (inFeed) {
+            FeedScreen(
+                repo = repo,
+                historyStore = historyStore,
+                onOpenMenu = { inFeed = false }
+            )
+            return@MyDouyinLiteTheme
+        }
+
         // 搜索页：全屏覆盖
         var showSearch by rememberSaveable { mutableStateOf(false) }
         if (showSearch) {
@@ -109,7 +121,8 @@ fun MainShell(repo: CoreRepository) {
                 when {
                     inDouyinSource -> DouyinSourceScreen(
                         repo = repo,
-                        onBack = { inDouyinSource = false },
+                        // 网格的返回 = 回到刷视频流
+                        onBack = { inFeed = true },
                         onOpenSearch = { showSearch = true },
                         onOpenVideo = { list, index, label ->
                             playerPlaylist = list
@@ -127,6 +140,11 @@ fun MainShell(repo: CoreRepository) {
                 }
             }
             BottomTabBar(selectedTab) { tab ->
+                // 「首页」= 回到刷视频流
+                if (tab == 0) {
+                    inFeed = true
+                    return@BottomTabBar
+                }
                 selectedTab = tab
                 inDouyinSource = false
             }

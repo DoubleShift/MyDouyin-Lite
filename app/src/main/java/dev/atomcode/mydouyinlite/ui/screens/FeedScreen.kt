@@ -1,0 +1,229 @@
+package dev.atomcode.mydouyinlite.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.atomcode.mydouyinlite.data.CoreRepository
+import dev.atomcode.mydouyinlite.data.HistoryStore
+import dev.atomcode.mydouyinlite.data.model.DyVideo
+import dev.atomcode.mydouyinlite.ui.theme.DAccent
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * 刷视频流（打开即进）：全屏竖滑，上滑下一条，播完自动下一条。
+ * 数据来自抖音“全部”频道，只保留竖屏视频；滑到倒数几条时自动拉下一页。
+ */
+@Composable
+fun FeedScreen(
+    repo: CoreRepository,
+    historyStore: HistoryStore,
+    onOpenMenu: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var videos by remember { mutableStateOf<List<DyVideo>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var exhausted by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var refreshKey by remember { mutableStateOf(0) }
+    val seen = remember { mutableSetOf<String>() }
+    var commentsOpen by remember { mutableStateOf(false) }
+    var commentsVideo by remember { mutableStateOf<DyVideo?>(null) }
+
+    suspend fun load(reset: Boolean) {
+        // 一页里竖屏可能很少，最多连拉 3 页凑内容
+        var fresh: List<DyVideo> = emptyList()
+        var tries = 0
+        while (tries < 3) {
+            runCatching { repo.dyPicks(0, reset && tries == 0) }
+                .onSuccess { list ->
+                    fresh = fresh + list.filter { v -> v.isFeedLike && seen.add(v.id) }
+                }
+                .onFailure { if (fresh.isEmpty()) throw it }
+            tries++
+            if (fresh.size >= 6) break
+        }
+        if (reset) videos = fresh else videos = videos + fresh
+        if (fresh.isEmpty() && !reset) exhausted = true
+    }
+
+    LaunchedEffect(refreshKey) {
+        loading = true
+        error = null
+        exhausted = false
+        seen.clear()
+        try {
+            load(reset = true)
+        } catch (t: Throwable) {
+            error = t.message ?: "加载失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    val pagerState = rememberPagerState(initialPage = 0) { videos.size }
+    val current = pagerState.currentPage
+
+    // 滑到倒数第 3 条就拉下一页
+    LaunchedEffect(current, videos.size, exhausted) {
+        if (videos.isNotEmpty() && !exhausted && !loadingMore && current >= videos.size - 3) {
+            loadingMore = true
+            try {
+                load(reset = false)
+            } catch (_: Throwable) {
+            } finally {
+                loadingMore = false
+            }
+        }
+    }
+
+    // 滑到最后一条又没有更多时，停留 3 秒自动刷新（被点赞过的不再出现）
+    LaunchedEffect(current, videos.size, exhausted, loadingMore) {
+        if (exhausted && videos.isNotEmpty() && current == videos.lastIndex) {
+            delay(3000)
+            refreshKey++
+        }
+    }
+
+    BackHandler(enabled = !commentsOpen, onBack = onOpenMenu)
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        when {
+            loading && videos.isEmpty() -> Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                CircularProgressIndicator(color = DAccent, modifier = Modifier.size(28.dp))
+            }
+            error != null && videos.isEmpty() -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.align(Alignment.Center).padding(24.dp)
+            ) {
+                Text(error ?: "", fontSize = 13.sp, color = Color(0x8AFFFFFF))
+                Text(
+                    "重试",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(DAccent)
+                        .clickable { refreshKey++ }
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                )
+            }
+            else -> VerticalPager(
+                state = pagerState,
+                // 相邻一页提前组合出来，播放页会据此预起播
+                beyondBoundsPageCount = 1,
+                key = { videos[it].id },
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                PlayerPage(
+                    video = videos[page],
+                    isActive = pagerState.currentPage == page && !commentsOpen,
+                    sourceLabel = "推荐",
+                    repo = repo,
+                    historyStore = historyStore,
+                    onOpenComments = {
+                        commentsVideo = videos[page]
+                        commentsOpen = true
+                    },
+                    isNext = pagerState.currentPage + 1 == page,
+                    onEnded = {
+                        if (pagerState.currentPage == page && page < videos.lastIndex) {
+                            scope.launch { pagerState.animateScrollToPage(page + 1) }
+                        }
+                    }
+                )
+            }
+        }
+
+        // 顶栏：左侧进网格选视频，右侧刷新
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .height(52.dp)
+                .padding(horizontal = 12.dp)
+                .align(Alignment.TopStart)
+        ) {
+            Icon(
+                Icons.Default.GridView,
+                contentDescription = "网格选视频",
+                tint = Color.White,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x33000000))
+                    .padding(8.dp)
+                    .clickable(onClick = onOpenMenu)
+            )
+            Spacer(Modifier.weight(1f))
+            Text("推荐", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color(0xEBFFFFFF))
+            Spacer(Modifier.weight(1f))
+            Icon(
+                Icons.Default.Refresh,
+                contentDescription = "换一批",
+                tint = Color.White,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x33000000))
+                    .padding(8.dp)
+                    .clickable { refreshKey++ }
+            )
+        }
+
+        if (exhausted && videos.isNotEmpty() && current == videos.lastIndex) {
+            Text(
+                "暂时没有更多了，马上换一批…",
+                fontSize = 12.sp,
+                color = Color(0xB3FFFFFF),
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 60.dp)
+            )
+        }
+
+        commentsVideo?.let { v ->
+            CommentsSheet(video = v, repo = repo, onDismiss = {
+                commentsVideo = null
+                commentsOpen = false
+            })
+        }
+    }
+}

@@ -237,6 +237,10 @@ fun DouyinSourceScreen(
 internal val DyVideo.isVideoLike: Boolean
     get() = !isLive && playUrl.isNotBlank()
 
+// 适合全屏竖刷的：可播且是竖屏（没有宽高信息的也放进来）
+internal val DyVideo.isFeedLike: Boolean
+    get() = isVideoLike && (width <= 0 || height <= 0 || height >= width)
+
 internal fun formatCount(n: Long): String = when {
     n >= 100_000_000 -> String.format("%.1f亿", n / 100_000_000.0)
     n >= 10_000 -> String.format("%.1f万", n / 10_000.0)
