@@ -38,6 +38,7 @@ import dev.atomcode.mydouyinlite.ui.screens.DouyinSourceScreen
 import dev.atomcode.mydouyinlite.ui.screens.HistoryScreen
 import dev.atomcode.mydouyinlite.ui.screens.LauncherScreen
 import dev.atomcode.mydouyinlite.ui.screens.PlayerScreen
+import dev.atomcode.mydouyinlite.ui.screens.SearchScreen
 import dev.atomcode.mydouyinlite.ui.screens.SettingsScreen
 import dev.atomcode.mydouyinlite.ui.theme.DAccent
 import dev.atomcode.mydouyinlite.ui.theme.DBackground
@@ -75,12 +76,29 @@ fun MainShell(repo: CoreRepository) {
             return@MyDouyinLiteTheme
         }
 
+        // 搜索页：全屏覆盖
+        var showSearch by rememberSaveable { mutableStateOf(false) }
+        if (showSearch) {
+            SearchScreen(
+                repo = repo,
+                onClose = { showSearch = false },
+                onOpenVideo = { list, index, label ->
+                    showSearch = false
+                    playerPlaylist = list
+                    playerStartIndex = index
+                    playerSourceLabel = label
+                }
+            )
+            return@MyDouyinLiteTheme
+        }
+
         Column(modifier = Modifier.fillMaxSize().background(DBackground)) {
             Box(modifier = Modifier.weight(1f)) {
                 when {
                     inDouyinSource -> DouyinSourceScreen(
                         repo = repo,
                         onBack = { inDouyinSource = false },
+                        onOpenSearch = { showSearch = true },
                         onOpenVideo = { list, index, label ->
                             playerPlaylist = list
                             playerStartIndex = index

@@ -58,7 +58,22 @@ jobs:
           cp target/aarch64-linux-android/release/libmydouyin_rust.so ../app/src/main/jniLibs/arm64-v8a/libmydouyin_rust.so
 
       - name: Setup release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          if [ -n "${KEYSTORE_BASE64}" ]; then
+            # 固定签名：保证可直接覆盖安装
+            echo "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.keystore"
+            echo "KEYSTORE_PATH=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=${SECRET_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${SECRET_KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${SECRET_KEY_PASSWORD}" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # 兜底：未配置 Secrets 时临时生成（覆盖安装需先卸载）
           keytool -genkeypair -v \
             -keystore "${RUNNER_TEMP}/release.keystore" \
             -storetype PKCS12 \

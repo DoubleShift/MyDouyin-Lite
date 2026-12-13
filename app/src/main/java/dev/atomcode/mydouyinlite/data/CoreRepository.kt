@@ -88,6 +88,12 @@ class CoreRepository {
 
     suspend fun dyHot(): List<DyHotItem> = get<DyHotResponse>("/api/dy/hot").items
 
+    suspend fun dyComments(id: String, reset: Boolean = false): DyCommentListResponse =
+        get("/api/dy/comments?id=${enc(id)}&reset=${if (reset) 1 else 0}")
+
+    suspend fun dyReplies(id: String, cid: String, reset: Boolean = false): DyCommentListResponse =
+        get("/api/dy/replies?id=${enc(id)}&cid=${enc(cid)}&reset=${if (reset) 1 else 0}")
+
     suspend fun dyPlay(url: String): StreamPlayResponse =
         post("/api/dy/play", """{"url":${json.encodeToString(url)}}""")
 }

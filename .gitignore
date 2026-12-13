@@ -10,3 +10,9 @@ build
 .gradle-dist
 *.png
 rust-core/target
+/dist
+*.apk
+*.idsig
+*.keystore
+.keystore-setup.cmd
+ui.xml

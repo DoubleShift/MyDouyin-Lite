@@ -56,6 +56,28 @@ data class DyHotItem(
 )
 
 @Serializable
+data class DyComment(
+    val id: String = "",
+    val author: String = "",
+    val authorId: String = "",
+    val avatar: String = "",
+    val text: String = "",
+    val place: String = "",
+    val replyTo: String = "",
+    val likes: Long = 0,
+    val replies: Long = 0,
+    val createdAt: Long = 0,
+    val pics: List<String> = emptyList()
+)
+
+@Serializable
+data class DyCommentListResponse(
+    val items: List<DyComment> = emptyList(),
+    val hasMore: Boolean = false,
+    val guestLimited: Boolean = false
+)
+
+@Serializable
 data class DyHotResponse(
     val items: List<DyHotItem> = emptyList()
 )

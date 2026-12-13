@@ -69,6 +69,7 @@ import kotlinx.coroutines.launch
 fun DouyinSourceScreen(
     repo: CoreRepository,
     onBack: () -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenVideo: (List<DyVideo>, Int, String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -144,7 +145,7 @@ fun DouyinSourceScreen(
             Spacer(Modifier.width(8.dp))
             Text(selectedTabLabel, fontSize = 11.sp, color = DText3, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = { }, modifier = Modifier.size(36.dp).clip(CircleShape).background(DSurface)) {
+            IconButton(onClick = onOpenSearch, modifier = Modifier.size(36.dp).clip(CircleShape).background(DSurface)) {
                 Icon(Icons.Default.Search, contentDescription = "搜索", tint = DText2, modifier = Modifier.size(18.dp))
             }
         }
@@ -229,14 +230,8 @@ fun DouyinSourceScreen(
 private val DyVideo.isVideoLike: Boolean
     get() = !isLive && playUrl.isNotBlank()
 
-private fun formatCount(n: Long): String = when {
-    n >= 100_000_000 -> String.format("%.1f亿", n / 100_000_000.0)
-    n >= 10_000 -> String.format("%.1f万", n / 10_000.0)
-    else -> n.toString()
-}
-
 @Composable
-private fun VideoGridCard(item: DyVideo, onClick: () -> Unit) {
+internal fun VideoGridCard(item: DyVideo, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
