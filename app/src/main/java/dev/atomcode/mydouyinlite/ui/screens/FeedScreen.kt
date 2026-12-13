@@ -64,10 +64,8 @@ fun FeedScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableStateOf(0) }
     val seen = remember { mutableSetOf<String>() }
-    var commentsOpen by remember { mutableStateOf(false) }    var commentsVideo by remember { mutableStateOf<DyVideo?>(null) }
-
-    // 先只推竖屏；一页竖屏都筛不到时放宽为全部可播视频
-    var portraitOnly by remember { mutableStateOf(true) }
+    var commentsOpen by remember { mutableStateOf(false) }
+    var commentsVideo by remember { mutableStateOf<DyVideo?>(null) }
 
     suspend fun load(reset: Boolean) {
         // 数据源是抖音电脑版“推荐”流：每次返回一批新推荐，可无限刷，且以竖屏为主
