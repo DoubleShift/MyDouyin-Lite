@@ -227,8 +227,14 @@ fun DouyinSourceScreen(
     }
 }
 
-private val DyVideo.isVideoLike: Boolean
+internal val DyVideo.isVideoLike: Boolean
     get() = !isLive && playUrl.isNotBlank()
+
+internal fun formatCount(n: Long): String = when {
+    n >= 100_000_000 -> String.format("%.1f亿", n / 100_000_000.0)
+    n >= 10_000 -> String.format("%.1f万", n / 10_000.0)
+    else -> n.toString()
+}
 
 @Composable
 internal fun VideoGridCard(item: DyVideo, onClick: () -> Unit) {
