@@ -724,9 +724,3 @@ private fun GlassCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
         modifier = Modifier.size(36.dp).clip(CircleShape).background(Color(0x21FFFFFF)).clickable(onClick = onClick)
     ) { content() }
 }
-
-private fun formatCount(n: Long): String = when {
-    n >= 100_000_000 -> String.format("%.1f亿", n / 100_000_000.0)
-    n >= 10_000 -> String.format("%.1f万", n / 10_000.0)
-    else -> n.toString()
-}
