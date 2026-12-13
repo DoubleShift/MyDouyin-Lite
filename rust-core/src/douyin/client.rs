@@ -444,13 +444,18 @@ impl DouyinClient {
             .await
             .map_err(|e| e.to_string())?;
         let val: Value = resp.json().await.map_err(|e| e.to_string())?;
-        let code = val.get("data").and_then(|d| d.get("status_code")).and_then(|v| v.as_i64()).unwrap_or(0);
         let data = val.get("data").cloned().unwrap_or(Value::Null);
-        if code != 0 {
+        // 出错时是 error_code + description（如 4031：访问被判定为安全风险）
+        let err_code = data.get("error_code").and_then(|v| v.as_i64()).unwrap_or(0);
+        if err_code != 0 {
             let msg = data.get("description").and_then(|v| v.as_str()).unwrap_or("申请二维码失败");
-            return Err(format!("dy qr: {} ({})", msg, code));
+            return Err(format!("dy qr: {} ({})", msg, err_code));
         }
-        let qrcode = str_field(&data, "qrcode");
+        // 二维码地址在 qrcode_index_url；个别版本 qrcode 里直接给 base64
+        let qrcode = {
+            let a = str_field(&data, "qrcode_index_url");
+            if a.is_empty() { str_field(&data, "qrcode") } else { a }
+        };
         let token = str_field(&data, "token");
         if qrcode.is_empty() || token.is_empty() {
             return Err("dy qr: 二维码数据为空".to_string());
@@ -717,6 +722,10 @@ impl DouyinClient {
             .and_then(|v| v.to_str().ok())
         {
             if !code.is_empty() && code != "0" {
+                // 2483 在网关层就代表“需要登录”，请求根本没到业务接口
+                if code == "2483" || code == "2154" {
+                    return Err(format!("dy: {} gateway status {} need_login", path, code));
+                }
                 return Err(format!("dy: {} gateway status {}", path, code));
             }
         }

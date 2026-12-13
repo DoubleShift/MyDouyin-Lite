@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,7 +59,7 @@ fun SettingsScreen(repo: CoreRepository) {
     val coreState by CoreManager.state.collectAsState()
 
     Column(
-        modifier = Modifier.fillMaxSize().background(DBackground).padding(horizontal = 18.dp)
+        modifier = Modifier.fillMaxSize().background(DBackground).statusBarsPadding().padding(horizontal = 18.dp)
     ) {
         Spacer(Modifier.height(14.dp))
         Text("设置", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = DText)
@@ -121,24 +122,18 @@ private fun LoginCard(repo: CoreRepository) {
     LaunchedEffect(Unit) { refresh() }
 
     SectionCard {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     if (checking) "检查中…" else user?.let { "已登录：${it.name.ifBlank { "抖音用户" }}" } ?: "未登录（游客）",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     color = DText,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                if (!checking && user == null) {
-                    Text("游客身份无法搜索，登录后可解锁搜索", fontSize = 11.sp, color = DText3, modifier = Modifier.padding(top = 3.dp))
-                }
-            }
-            Text(
+                Text(
                 if (user == null) "扫码登录" else "退出登录",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -154,7 +149,16 @@ private fun LoginCard(repo: CoreRepository) {
                         }
                     }
                     .padding(horizontal = 14.dp, vertical = 7.dp)
-            )
+                )
+            }
+            if (!checking && user == null) {
+                Text(
+                    "游客身份无法搜索，登录后可解锁搜索",
+                    fontSize = 11.sp,
+                    color = DText3,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
         }
     }
 
@@ -231,7 +235,7 @@ private fun QrLoginDialog(
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 when {
-                    error != null -> Text(error ?: "", fontSize = 13.sp, color = DText2)
+                    error != null -> Text(error ?: "", fontSize = 13.sp, color = DText2, textAlign = TextAlign.Center)
                     qrUrl == null -> CircularProgressIndicator(color = DAccent, modifier = Modifier.size(28.dp))
                     else -> AsyncImage(
                         model = qrUrl,
@@ -240,7 +244,25 @@ private fun QrLoginDialog(
                         modifier = Modifier.size(220.dp)
                     )
                 }
-                Text(hint, fontSize = 12.sp, color = DText2, modifier = Modifier.padding(top = 12.dp))
+                if (error == null) {
+                    Text(hint, fontSize = 12.sp, color = DText2, modifier = Modifier.padding(top = 12.dp))
+                } else {
+                    Text(
+                        "重试",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = DAccent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(DAccentWeak)
+                            .clickable {
+                                hint = "正在获取二维码…"
+                                request()
+                            }
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                            .padding(top = 8.dp)
+                    )
+                }
             }
         },
         confirmButton = {
