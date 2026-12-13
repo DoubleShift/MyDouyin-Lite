@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.atomcode.mydouyinlite.data.CoreRepository
@@ -47,7 +48,7 @@ import kotlinx.coroutines.launch
 
 /**
  * 刷视频流（打开即进）：全屏竖滑，上滑下一条，播完自动下一条。
- * 数据来自抖音“全部”频道，只保留竖屏视频；滑到倒数几条时自动拉下一页。
+ * 数据来自抖音电脑版“推荐”流，只保留竖屏视频；滑到倒数几条时自动拉下一批。
  */
 @Composable
 fun FeedScreen(
@@ -63,21 +64,31 @@ fun FeedScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableStateOf(0) }
     val seen = remember { mutableSetOf<String>() }
-    var commentsOpen by remember { mutableStateOf(false) }
-    var commentsVideo by remember { mutableStateOf<DyVideo?>(null) }
+    var commentsOpen by remember { mutableStateOf(false) }    var commentsVideo by remember { mutableStateOf<DyVideo?>(null) }
+
+    // 先只推竖屏；一页竖屏都筛不到时放宽为全部可播视频
+    var portraitOnly by remember { mutableStateOf(true) }
 
     suspend fun load(reset: Boolean) {
-        // 一页里竖屏可能很少，最多连拉 3 页凑内容
+        // 数据源是抖音电脑版“推荐”流：每次返回一批新推荐，可无限刷，且以竖屏为主
         var fresh: List<DyVideo> = emptyList()
         var tries = 0
         while (tries < 3) {
-            runCatching { repo.dyPicks(0, reset && tries == 0) }
+            runCatching { repo.dyFeed() }
                 .onSuccess { list ->
-                    fresh = fresh + list.items.filter { v -> v.isFeedLike && seen.add(v.id) }
+                    fresh = fresh + list.filter { v -> v.isFeedLike && seen.add(v.id) }
                 }
                 .onFailure { if (fresh.isEmpty()) throw it }
             tries++
             if (fresh.size >= 6) break
+        }
+        // 首屏一条竖屏都没有：退回“全部”频道，横屏也要
+        if (reset && fresh.isEmpty()) {
+            runCatching { repo.dyPicks(0, true) }
+                .onSuccess { list ->
+                    fresh = list.items.filter { v -> v.isVideoLike && seen.add(v.id) }
+                }
+                .onFailure { if (fresh.isEmpty()) throw it }
         }
         if (reset) videos = fresh else videos = videos + fresh
         if (fresh.isEmpty() && !reset) exhausted = true
@@ -128,14 +139,14 @@ fun FeedScreen(
             loading && videos.isEmpty() -> Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 CircularProgressIndicator(color = DAccent, modifier = Modifier.size(28.dp))
             }
-            error != null && videos.isEmpty() -> Column(
+            videos.isEmpty() -> Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.align(Alignment.Center).padding(24.dp)
             ) {
-                Text(error ?: "", fontSize = 13.sp, color = Color(0x8AFFFFFF))
+                Text(error ?: "暂时没有刷到视频", fontSize = 13.sp, color = Color(0x8AFFFFFF), textAlign = TextAlign.Center)
                 Text(
-                    "重试",
+                    if (error != null) "重试" else "换一批",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
