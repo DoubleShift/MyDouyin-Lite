@@ -68,6 +68,12 @@ import dev.atomcode.mydouyinlite.ui.theme.DText2
 import dev.atomcode.mydouyinlite.ui.theme.DText3
 import kotlinx.coroutines.launch
 
+// 核心返回的原始报错是 "dy: /aweme/v1/web/search/item/ status 2483" 这种，转成用户能看懂的话
+private fun friendlyError(raw: String): String {
+    val code = Regex("status (\\d+)").find(raw)?.groupValues?.getOrNull(1) ?: return raw
+    return "抖音拒绝了这次搜索（状态 $code）\n游客身份可能被要求验证，稍后再试"
+}
+
 /**
  * 搜索页（全屏覆盖）：顶部搜索框，未搜索时展示抖音热搜榜，
  * 提交关键词后切换为双列结果网格（触底翻页），点击卡片进竖滑播放页。
@@ -108,7 +114,7 @@ fun SearchScreen(
             results = if (reset) fresh else results + fresh
             error = if (reset && fresh.isEmpty()) "没有搜到「$kw」相关的视频" else null
         } catch (t: Throwable) {
-            error = t.message ?: "搜索失败"
+            error = friendlyError(t.message ?: "搜索失败")
         } finally {
             loading = false
             loadingMore = false
@@ -148,8 +154,7 @@ fun SearchScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(DBackground).statusBarsPadding().imePadding()) {
-        // 顶部：返回 / 搜索框 / 搜索按钮
+    Column(modifier = Modifier.fillMaxSize().background(DBackground).statusBarsPadding().imePadding()) {        // 顶部：返回 / 搜索框 / 搜索按钮
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp)

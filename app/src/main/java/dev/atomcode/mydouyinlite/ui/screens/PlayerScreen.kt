@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -394,13 +395,24 @@ private fun PlayerPage(
                     Text("\uD83C\uDFAC", fontSize = 15.sp)
                 }
                 Spacer(Modifier.width(10.dp))
-                Text("@${video.author}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text(
+                    "@${video.author}",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "+ 关注",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(DAccent)
@@ -521,7 +533,11 @@ private fun CommentsSheet(
                         color = Color(0xFF9A9AA0)
                     )
                 }
-                else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                else -> LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
                     comments.forEach { c ->
                         item(key = c.id) {
                             CommentRow(c, highlight = c.id == expandedId) {
