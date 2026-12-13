@@ -146,6 +146,10 @@ fun LoginWebViewScreen(
                     settings.userAgentString = LOGIN_UA
                     settings.loadWithOverviewMode = true
                     settings.useWideViewPort = true
+                    // 桌面版登录页约 980px 宽，先整体缩小到一屏，再由用户双指放大
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    setInitialScale(42)
                     webViewClient = WebViewClient()
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
