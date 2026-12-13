@@ -94,6 +94,18 @@ class CoreRepository {
     suspend fun dyReplies(id: String, cid: String, reset: Boolean = false): DyCommentListResponse =
         get("/api/dy/replies?id=${enc(id)}&cid=${enc(cid)}&reset=${if (reset) 1 else 0}")
 
+    // --- 登录 ---
+    suspend fun dySelf(): DySelfResponse = get("/api/dy/self")
+
+    suspend fun dyQrStart(): DyQrStart = get("/api/dy/qr/start")
+
+    suspend fun dyQrPoll(token: String): DyQrStatus =
+        get("/api/dy/qr/poll?token=${enc(token)}")
+
+    suspend fun dyLogout() {
+        runCatching { post<Map<String, Boolean>>("/api/dy/logout", "{}") }
+    }
+
     suspend fun dyPlay(url: String): StreamPlayResponse =
         post("/api/dy/play", """{"url":${json.encodeToString(url)}}""")
 }

@@ -70,6 +70,9 @@ import kotlinx.coroutines.launch
 
 // 核心返回的原始报错是 "dy: /aweme/v1/web/search/item/ status 2483" 这种，转成用户能看懂的话
 private fun friendlyError(raw: String): String {
+    if (raw.contains("need_login")) {
+        return "搜索需要登录抖音\n到「设置 → 扫码登录」后再来搜索"
+    }
     val code = Regex("status (\\d+)").find(raw)?.groupValues?.getOrNull(1) ?: return raw
     return "抖音拒绝了这次搜索（状态 $code）\n游客身份可能被要求验证，稍后再试"
 }

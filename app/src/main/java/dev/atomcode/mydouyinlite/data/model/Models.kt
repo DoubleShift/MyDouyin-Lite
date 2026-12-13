@@ -81,3 +81,36 @@ data class DyCommentListResponse(
 data class DyHotResponse(
     val items: List<DyHotItem> = emptyList()
 )
+
+@Serializable
+data class DyUser(
+    val id: String = "",
+    val uid: String = "",
+    val name: String = "",
+    val signature: String = "",
+    val avatar: String = "",
+    val following: Long = 0,
+    val followers: Long = 0,
+    val liked: Long = 0,
+    val works: Long = 0
+)
+
+@Serializable
+data class DySelfResponse(
+    val loggedIn: Boolean = false,
+    val user: DyUser? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class DyQrStart(
+    val qrcode: String = "",
+    val token: String = ""
+)
+
+/** status：1 待扫码，2 已扫待确认，3 已确认，其它为过期或失败 */
+@Serializable
+data class DyQrStatus(
+    val status: Int = 0,
+    val loggedIn: Boolean = false
+)

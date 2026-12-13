@@ -126,6 +126,9 @@ fn build_router(state: AppState) -> Router {
         .route("/api/dy/user", get(handle_dy_user))
         .route("/api/dy/self", get(handle_dy_self))
         .route("/api/dy/cookies", post(handle_dy_cookies))
+        .route("/api/dy/qr/start", get(handle_dy_qr_start))
+        .route("/api/dy/qr/poll", get(handle_dy_qr_poll))
+        .route("/api/dy/logout", post(handle_dy_logout))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 
     Router::new()
@@ -456,6 +459,33 @@ async fn handle_dy_cookies(State(st): State<AppState>, Json(req): Json<DyCookies
     match st.dy.self_profile().await {
         Ok(u) => Json(json!({ "saved": true, "loggedIn": true, "user": u })).into_response(),
         Err(e) => Json(json!({ "saved": true, "loggedIn": logged_flag, "error": e })).into_response(),
+    }
+}
+
+async fn handle_dy_qr_start(State(st): State<AppState>) -> Response {
+    match st.dy.qr_start().await {
+        Ok(q) => Json(json!({ "qrcode": q.qrcode, "token": q.token })).into_response(),
+        Err(e) => err_json(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct TokenQuery {
+    token: String,
+}
+
+async fn handle_dy_qr_poll(State(st): State<AppState>, Query(q): Query<TokenQuery>) -> Response {
+    match st.dy.qr_poll(q.token.trim()).await {
+        Ok(s) => Json(json!({ "status": s.status, "loggedIn": s.logged_in, "hasSession": st.dy.has_session() }))
+            .into_response(),
+        Err(e) => err_json(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn handle_dy_logout(State(st): State<AppState>) -> Response {
+    match st.dy.logout() {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => err_json(StatusCode::BAD_REQUEST, e),
     }
 }
 

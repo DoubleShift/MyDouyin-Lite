@@ -66,11 +66,41 @@ pub struct DyCookie {
 #[derive(Debug, Clone, Default)]
 struct LoginState {
     cookie: String,
+    /// 游客期从抖音首页抓到的 Cookie（msToken/odin_tt 等），只留内存
+    guest_cookie: String,
     uifid: String,
     ms_token: String,
     verify_fp: String,
+    webid: String,
     has_session: bool,
+    bootstrapped: bool,
 }
+
+/// 各接口对应的网页来源页，抖音会校验 Referer 是否像真实浏览器
+fn referer_for(path: &str) -> &'static str {
+    match path {
+        "/aweme/v1/web/tab/feed/" | "/aweme/v1/web/home/channel/setting/" | "/aweme/v1/web/commit/dislike/item/" => {
+            "https://www.douyin.com/?recommend=1"
+        }
+        "/aweme/v1/web/aweme/detail/" | "/aweme/v1/web/history/write/" => "https://www.douyin.com/",
+        p if p.starts_with("/aweme/v1/web/comment/")
+            || p.starts_with("/aweme/v1/web/aweme/related/")
+            || p.starts_with("/aweme/v1/web/danmaku/") =>
+        {
+            "https://www.douyin.com/video/"
+        }
+        "/aweme/v1/web/user/profile/self/" => "https://www.douyin.com/user/self",
+        "/aweme/v1/web/follow/feed/" => "https://www.douyin.com/follow",
+        p if p.contains("collection") || p.starts_with("/aweme/v1/web/mix/") || p.starts_with("/aweme/v1/web/series/") => {
+            "https://www.douyin.com/collection/"
+        }
+        p if p.contains("search") || p.contains("suggest_words") || p.contains("seo/inner") => "https://www.douyin.com/search/",
+        p if p.starts_with("/webcast/") => "https://live.douyin.com/",
+        _ => "https://www.douyin.com/",
+    }
+}
+
+const PASSPORT_QUERY: &str = "service=https%3A%2F%2Fwww.douyin.com&need_short_url=true&device_platform=web_app&aid=6383&account_sdk_source=web&language=zh-CN";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -179,6 +209,21 @@ pub struct DyUser {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DyQrStart {
+    pub qrcode: String,
+    pub token: String,
+}
+
+/// status: 1 待扫码，2 已扫待确认，3 已确认，其它为过期/失败
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DyQrStatus {
+    pub status: i64,
+    pub logged_in: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DyDanmaku {
     pub id: String,
     pub at_ms: i64,
@@ -204,6 +249,8 @@ pub struct PagerCursors {
 
 pub struct DouyinClient {
     http: Client,
+    /// 不自动跟随跳转的客户端：登录时要逐步收 Set-Cookie
+    http_plain: Client,
     signer: Signer,
     cookie_path: PathBuf,
     login: RwLock<LoginState>,
@@ -218,6 +265,12 @@ impl DouyinClient {
             .timeout(std::time::Duration::from_secs(20))
             .build()
             .map_err(|e| e.to_string())?;
+        let http_plain = Client::builder()
+            .user_agent(DOUYIN_UA)
+            .timeout(std::time::Duration::from_secs(20))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| e.to_string())?;
 
         let cookie_path = PathBuf::from(files_dir)
             .join("config")
@@ -226,6 +279,7 @@ impl DouyinClient {
 
         let cli = Self {
             http,
+            http_plain,
             signer: Signer::new(DOUYIN_UA),
             cookie_path,
             login: RwLock::new(LoginState::default()),
@@ -276,6 +330,257 @@ impl DouyinClient {
                 }
             }
         }
+        let bootstrapped = self.login.read().bootstrapped;
+        if !bootstrapped {
+            self.bootstrap_guest().await;
+        }
+    }
+
+    /// 像真实浏览器一样先逛一次抖音首页：收集 Set-Cookie，并从页面里取
+    /// msToken / odin_tt / user_unique_id(webid)，让后续请求的游客身份更完整。
+    async fn bootstrap_guest(&self) {
+        {
+            let mut l = self.login.write();
+            // 先置位，失败也不反复重试
+            l.bootstrapped = true;
+        }
+        let (base, guest, fp) = {
+            let l = self.login.read();
+            (l.cookie.clone(), l.guest_cookie.clone(), l.verify_fp.clone())
+        };
+        let cookie = cookie_merge(&base, &guest);
+        let ua_fp = if fp.is_empty() { self.new_verify_fp() } else { fp };
+        let resp = self
+            .http
+            .get("https://www.douyin.com/?recommend=1")
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8")
+            .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            .header("sec-fetch-site", "none")
+            .header("sec-fetch-mode", "navigate")
+            .header("sec-fetch-dest", "document")
+            .header("sec-ch-ua-platform", "\"Windows\"")
+            .header("sec-ch-ua-mobile", "?0")
+            .header("Upgrade-Insecure-Requests", "1")
+            .header("Cookie", &cookie)
+            .send()
+            .await;
+        let resp = match resp {
+            Ok(r) if r.status().is_success() => r,
+            _ => return,
+        };
+
+        let mut got: Vec<String> = Vec::new();
+        for val in resp.headers().get_all(reqwest::header::SET_COOKIE) {
+            if let Some(kv) = val.to_str().ok().and_then(|s| s.split(';').next()) {
+                let kv = kv.trim();
+                if kv.contains('=') && !kv.is_empty() {
+                    got.push(kv.to_string());
+                }
+            }
+        }
+        let body = resp.text().await.unwrap_or_default();
+        // 页面里内嵌的 JSON 同时会出现 "msToken" 和转义形态 \"msToken\"，两种都认
+        for key in ["msToken", "odin_tt"] {
+            let already = got.iter().any(|kv| kv.starts_with(&format!("{}=", key)))
+                || cookie.split(';').any(|p| p.trim().starts_with(&format!("{}=", key)));
+            if !already {
+                if let Some(v) = extract_json_string(&body, key) {
+                    got.push(format!("{}={}", key, v));
+                }
+            }
+        }
+        let webid = extract_json_string(&body, "user_unique_id")
+            .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()));
+
+        let mut l = self.login.write();
+        if l.verify_fp.is_empty() {
+            l.verify_fp = ua_fp;
+        }
+        let merged = cookie_merge(&l.guest_cookie, &got.join("; "));
+        l.guest_cookie = merged;
+        if l.webid.is_empty() {
+            l.webid = webid.unwrap_or_default();
+        }
+    }
+
+    fn new_verify_fp(&self) -> String {
+        let ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        format!(
+            "verify_{}_{}_{}_{}_{}_{}",
+            to_base36(ms),
+            rand_str(8, ALNUM),
+            rand_str(4, ALNUM),
+            rand_str(4, ALNUM),
+            rand_str(4, ALNUM),
+            rand_str(12, ALNUM)
+        )
+    }
+
+    pub fn has_session(&self) -> bool {
+        self.login.read().has_session
+    }
+
+    pub fn logout(&self) -> Result<(), String> {
+        let _ = std::fs::remove_file(&self.cookie_path);
+        *self.login.write() = LoginState::default();
+        Ok(())
+    }
+
+    /// 扫码登录第一步：向抖音通行证申请二维码
+    pub async fn qr_start(&self) -> Result<DyQrStart, String> {
+        let fp = {
+            let l = self.login.read();
+            if l.verify_fp.is_empty() { self.new_verify_fp() } else { l.verify_fp.clone() }
+        };
+        let url = format!(
+            "https://www.douyin.com/passport/web/get_qrcode/?{}&verify_ticket=&fp={}",
+            PASSPORT_QUERY,
+            url_enc(&fp)
+        );
+        let resp = self
+            .http
+            .get(&url)
+            .header("Referer", "https://www.douyin.com/")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let val: Value = resp.json().await.map_err(|e| e.to_string())?;
+        let code = val.get("data").and_then(|d| d.get("status_code")).and_then(|v| v.as_i64()).unwrap_or(0);
+        let data = val.get("data").cloned().unwrap_or(Value::Null);
+        if code != 0 {
+            let msg = data.get("description").and_then(|v| v.as_str()).unwrap_or("申请二维码失败");
+            return Err(format!("dy qr: {} ({})", msg, code));
+        }
+        let qrcode = str_field(&data, "qrcode");
+        let token = str_field(&data, "token");
+        if qrcode.is_empty() || token.is_empty() {
+            return Err("dy qr: 二维码数据为空".to_string());
+        }
+        Ok(DyQrStart { qrcode, token })
+    }
+
+    /// 扫码登录第二步：轮询扫码状态。确认后顺着跳转把登录 Cookie 收齐并落盘。
+    pub async fn qr_poll(&self, token: &str) -> Result<DyQrStatus, String> {
+        let fp = self.login.read().verify_fp.clone();
+        let url = format!(
+            "https://www.douyin.com/passport/web/check_qrconnect/?{}&verify_ticket=&fp={}&token={}&is_frontier=false",
+            PASSPORT_QUERY,
+            url_enc(&fp),
+            url_enc(token)
+        );
+        let resp = self
+            .http
+            .get(&url)
+            .header("Referer", "https://www.douyin.com/")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let val: Value = resp.json().await.map_err(|e| e.to_string())?;
+        let data = val.get("data").cloned().unwrap_or(Value::Null);
+        let status = data.get("status").and_then(|v| v.as_i64()).unwrap_or(0);
+        let redirect_url = str_field(&data, "redirect_url");
+
+        let mut collected: Vec<String> = Vec::new();
+        if status == 3 && !redirect_url.is_empty() {
+            // 手动跟随跳转，每一步的 Set-Cookie 都要收
+            let (base, guest) = {
+                let l = self.login.read();
+                (l.cookie.clone(), l.guest_cookie.clone())
+            };
+            let mut cookie = cookie_merge(&base, &guest);
+            let mut next = redirect_url;
+            for _ in 0..8 {
+                let resp = self
+                    .http_plain
+                    .get(&next)
+                    .header("User-Agent", DOUYIN_UA)
+                    .header("Referer", "https://www.douyin.com/")
+                    .header("Cookie", &cookie)
+                    .send()
+                    .await
+                    .map_err(|e| e.to_string())?;
+                for val in resp.headers().get_all(reqwest::header::SET_COOKIE) {
+                    if let Some(kv) = val.to_str().ok().and_then(|s| s.split(';').next()) {
+                        let kv = kv.trim().to_string();
+                        if kv.contains('=') {
+                            collected.push(kv);
+                        }
+                    }
+                }
+                let loc = resp
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.to_string());
+                cookie = cookie_merge(&cookie, &collected.join("; "));
+                match loc {
+                    Some(l) if !l.is_empty() => next = l,
+                    _ => break,
+                }
+            }
+            // 再访问一次账号信息页，补齐剩余的会话 Cookie
+            if let Ok(resp) = self
+                .http_plain
+                .get("https://www.douyin.com/passport/web/account/info/")
+                .header("User-Agent", DOUYIN_UA)
+                .header("Referer", "https://www.douyin.com/")
+                .header("Cookie", &cookie)
+                .send()
+                .await
+            {
+                for val in resp.headers().get_all(reqwest::header::SET_COOKIE) {
+                    if let Some(kv) = val.to_str().ok().and_then(|s| s.split(';').next()) {
+                        let kv = kv.trim().to_string();
+                        if kv.contains('=') {
+                            collected.push(kv);
+                        }
+                    }
+                }
+            }
+        }
+
+        let logged_in = !collected.is_empty() && self.finish_login(&collected)?;
+        Ok(DyQrStatus { status, logged_in })
+    }
+
+    /// 把登录跳转收到的 Cookie 与现有游客 Cookie 合并落盘
+    fn finish_login(&self, collected: &[String]) -> Result<bool, String> {
+        let (base, guest) = {
+            let l = self.login.read();
+            (l.cookie.clone(), l.guest_cookie.clone())
+        };
+        let merged = cookie_merge(&cookie_merge(&base, &guest), &collected.join("; "));
+        let mut names = Vec::new();
+        for part in merged.split(';') {
+            let part = part.trim();
+            if part.is_empty() {
+                continue;
+            }
+            if let Some((k, v)) = part.split_once('=') {
+                names.push(DyCookie {
+                    name: k.trim().to_string(),
+                    domain: ".douyin.com".to_string(),
+                    path: "/".to_string(),
+                    value: v.trim().to_string(),
+                    expires: 0,
+                    secure: false,
+                    http_only: false,
+                });
+            }
+        }
+        let mut l = self.login.write();
+        // 游客 Cookie 已并入登录态，内存里的副本清掉
+        l.guest_cookie = String::new();
+        l.bootstrapped = true;
+        drop(l);
+        self.save_cookies(&names)
+    }
+
+    pub async fn check_login(&self) -> Result<DyUser, String> {
+        self.self_profile().await
     }
 
     pub fn has_session(&self) -> bool {
@@ -336,25 +641,19 @@ impl DouyinClient {
         referer: Option<&str>,
     ) -> Result<Vec<u8>, String> {
         self.ensure_anonymous_if_needed().await;
-        let l = self.login.read().clone();
-
-        let fp = if l.verify_fp.is_empty() {
-            let ms = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as u64;
-            format!(
-                "verify_{}_{}_{}_{}_{}_{}",
-                to_base36(ms),
-                rand_str(8, ALNUM),
-                rand_str(4, ALNUM),
-                rand_str(4, ALNUM),
-                rand_str(4, ALNUM),
-                rand_str(12, ALNUM)
+        let (base, guest, saved_fp, uifid, saved_ms, webid) = {
+            let l = self.login.read();
+            (
+                l.cookie.clone(),
+                l.guest_cookie.clone(),
+                l.verify_fp.clone(),
+                l.uifid.clone(),
+                l.ms_token.clone(),
+                l.webid.clone(),
             )
-        } else {
-            l.verify_fp.clone()
         };
+
+        let fp = if saved_fp.is_empty() { self.new_verify_fp() } else { saved_fp };
 
         let mut q = format!(
             "{}&verifyFp={}&fp={}",
@@ -362,15 +661,23 @@ impl DouyinClient {
             url_enc(&fp),
             url_enc(&fp)
         );
+        if !webid.is_empty() {
+            q.push_str(&format!("&webid={}", webid));
+        }
         if !extra.is_empty() {
             q.push('&');
             q.push_str(extra);
         }
-        let ms_token = if l.ms_token.is_empty() {
-            rand_str(107, TOKEN_CHARS)
-        } else {
-            l.ms_token.clone()
-        };
+        // msToken 优先用真实抓到的，没有才随机凑一个
+        let cookie_jar = cookie_merge(&base, &guest);
+        let real_ms = cookie_jar
+            .split(';')
+            .filter_map(|p| p.trim().strip_prefix("msToken="))
+            .next()
+            .filter(|v| v.len() >= 100)
+            .map(|v| v.to_string())
+            .unwrap_or(saved_ms);
+        let ms_token = if real_ms.is_empty() { rand_str(107, TOKEN_CHARS) } else { real_ms };
         q.push_str("&msToken=");
         q.push_str(&url_enc(&ms_token));
         let sig = self.signer.sign(&q, body);
@@ -378,6 +685,9 @@ impl DouyinClient {
         q.push_str(&url_enc(&sig));
 
         let url = format!("https://www.douyin.com{}?{}", path, q);
+        let referer = referer
+            .map(|r| r.to_string())
+            .unwrap_or_else(|| referer_for(path).to_string());
         let mut req = if method == "POST" {
             self.http
                 .post(&url)
@@ -386,19 +696,33 @@ impl DouyinClient {
         } else {
             self.http.get(&url)
         };
+        let mut cookie = cookie_merge(&cookie_jar, &format!("msToken={}", ms_token));
+        if !uifid.is_empty() {
+            cookie = cookie_merge(&cookie, &format!("uifid={}", uifid));
+        }
         req = req
             .header("User-Agent", DOUYIN_UA)
-            .header("Referer", referer.unwrap_or("https://www.douyin.com/"))
-            .header("Cookie", &l.cookie);
-        if !l.uifid.is_empty() {
+            .header("Referer", &referer)
+            .header("Cookie", &cookie);
+        if !uifid.is_empty() {
             req = req
-                .header("uifid", &l.uifid)
+                .header("uifid", &uifid)
                 .header("x-tt-argus", "1");
         }
 
         let resp = req.send().await.map_err(|e| e.to_string())?;
         if !resp.status().is_success() {
             return Err(format!("dy: {} HTTP {}", path, resp.status()));
+        }
+        // 抖音网关层错误码，非 0 表示请求没到业务逻辑就被拒了
+        if let Some(code) = resp
+            .headers()
+            .get("bd-tt-error-code")
+            .and_then(|v| v.to_str().ok())
+        {
+            if !code.is_empty() && code != "0" {
+                return Err(format!("dy: {} gateway status {}", path, code));
+            }
         }
         if resp.headers().contains_key("X-Vc-Bdturing-Parameters") {
             return Err("抖音要求先完成验证".to_string());
@@ -425,6 +749,10 @@ impl DouyinClient {
         let val: Value = serde_json::from_slice(&bytes).map_err(|e| format!("dy json: {}", e))?;
         let code = val.get("status_code").and_then(|v| v.as_i64()).unwrap_or(0);
         if code != 0 {
+            // 2483 / 2154 是抖音“需要登录”的信号，单独标出来给上层换提示
+            if code == 2483 || code == 2154 {
+                return Err(format!("dy: {} status {} need_login", path, code));
+            }
             return Err(format!("dy: {} status {}", path, code));
         }
         Ok(val)
@@ -764,17 +1092,81 @@ fn login_from_cookies(cs: &[DyCookie]) -> LoginState {
             "UIFID" => uifid = ck.value.clone(),
             "msToken" => ms_token = ck.value.clone(),
             "s_v_web_id" => verify_fp = ck.value.clone(),
-            "sessionid" if !ck.value.is_empty() => has_session = true,
+            "sessionid" | "sessionid_ss" | "sid_tt" | "sid_guard" if !ck.value.is_empty() => has_session = true,
             _ => {}
         }
     }
     LoginState {
         cookie: parts.join("; "),
+        guest_cookie: String::new(),
         uifid,
         ms_token,
         verify_fp,
+        webid: String::new(),
         has_session,
+        bootstrapped: false,
     }
+}
+
+/// 合并两段 "k=v; k=v"，后出现的同名键覆盖先出现的
+fn cookie_merge(base: &str, extra: &str) -> String {
+    let mut list: Vec<(String, String)> = Vec::new();
+    for part in base.split(';').chain(extra.split(';')) {
+        let part = part.trim();
+        if let Some((k, v)) = part.split_once('=') {
+            let k = k.trim();
+            let v = v.trim().to_string();
+            if k.is_empty() {
+                continue;
+            }
+            match list.iter_mut().find(|(ek, _)| ek == k) {
+                Some(slot) => slot.1 = v,
+                None => list.push((k.to_string(), v)),
+            }
+        }
+    }
+    list.iter()
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// 从网页脚本里找 "key":"value" 或转义形态 \"key\":\"value\"，取出 value
+fn extract_json_string(body: &str, key: &str) -> Option<String> {
+    let mut from = 0;
+    while let Some(pos) = body[from..].find(key) {
+        let abs = from + pos;
+        // key 前一个字符必须是引号（可带转义），避免命中 msTokenValue 这类
+        let head = body[..abs].trim_end_matches('\\');
+        if head.ends_with('"') {
+            let rest = &body[abs + key.len()..];
+            let mut it = rest.char_indices().skip_while(|(_, c)| {
+                matches!(c, '\\' | '"' | ':' | ' ' | '\t' | '\n' | '\r')
+            });
+            // 上面已跳过引号和冒号，但 value 前的引号也被跳过了，直接读到下一个引号
+            if let Some((start, _)) = it.next() {
+                let seg = &rest[start..];
+                let mut out = String::new();
+                let mut chars = seg.chars();
+                while let Some(c) = chars.next() {
+                    match c {
+                        '"' => break,
+                        '\\' => {
+                            if let Some(n) = chars.next() {
+                                out.push(n);
+                            }
+                        }
+                        _ => out.push(c),
+                    }
+                }
+                if !out.is_empty() && out != "null" {
+                    return Some(out);
+                }
+            }
+        }
+        from = abs + key.len();
+    }
+    None
 }
 
 fn str_field(v: &Value, key: &str) -> String {
