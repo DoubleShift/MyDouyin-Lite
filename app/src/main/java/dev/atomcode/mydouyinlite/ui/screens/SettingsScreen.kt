@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
  * 设置页：核心运行状态 + 抖音账号 + 关于信息。
  */
 @Composable
-fun SettingsScreen(repo: CoreRepository) {
+fun SettingsScreen(repo: CoreRepository, onOpenLogin: () -> Unit = {}) {
     val coreState by CoreManager.state.collectAsState()
 
     Column(
@@ -71,7 +71,7 @@ fun SettingsScreen(repo: CoreRepository) {
         Spacer(Modifier.height(18.dp))
         Text("抖音账号", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DText3, letterSpacing = 0.8.sp)
         Spacer(Modifier.height(8.dp))
-        LoginCard(repo)
+        LoginCard(repo, onOpenLogin)
 
         Spacer(Modifier.height(18.dp))
         Text("关于", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DText3, letterSpacing = 0.8.sp)
@@ -97,11 +97,10 @@ fun SettingsScreen(repo: CoreRepository) {
  * 游客身份搜索会被抖音拒绝，登录后才能搜。
  */
 @Composable
-private fun LoginCard(repo: CoreRepository) {
+private fun LoginCard(repo: CoreRepository, onOpenLogin: () -> Unit) {
     val scope = rememberCoroutineScope()
     var user by remember { mutableStateOf<DyUser?>(null) }
     var checking by remember { mutableStateOf(true) }
-    var showLogin by remember { mutableStateOf(false) }
 
     fun refresh() {
         scope.launch {
@@ -135,7 +134,7 @@ private fun LoginCard(repo: CoreRepository) {
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (user == null) DAccentWeak else DSurface2)
                         .clickable {
-                            if (user == null) showLogin = true
+                            if (user == null) onOpenLogin()
                             else scope.launch {
                                 repo.dyLogout()
                                 refresh()
@@ -153,18 +152,6 @@ private fun LoginCard(repo: CoreRepository) {
                 )
             }
         }
-    }
-
-    // 登录页：全屏覆盖
-    if (showLogin) {
-        LoginWebViewScreen(
-            repo = repo,
-            onClose = { showLogin = false },
-            onLoggedIn = {
-                showLogin = false
-                refresh()
-            }
-        )
     }
 }
 

@@ -36,6 +36,7 @@ import dev.atomcode.mydouyinlite.data.HistoryStore
 import dev.atomcode.mydouyinlite.data.model.DyVideo
 import dev.atomcode.mydouyinlite.ui.screens.DouyinSourceScreen
 import dev.atomcode.mydouyinlite.ui.screens.HistoryScreen
+import dev.atomcode.mydouyinlite.ui.screens.LoginWebViewScreen
 import dev.atomcode.mydouyinlite.ui.screens.LauncherScreen
 import dev.atomcode.mydouyinlite.ui.screens.PlayerScreen
 import dev.atomcode.mydouyinlite.ui.screens.SearchScreen
@@ -92,6 +93,17 @@ fun MainShell(repo: CoreRepository) {
             return@MyDouyinLiteTheme
         }
 
+        // 登录页（内嵌 WebView）：全屏覆盖
+        var showLogin by rememberSaveable { mutableStateOf(false) }
+        if (showLogin) {
+            LoginWebViewScreen(
+                repo = repo,
+                onClose = { showLogin = false },
+                onLoggedIn = { showLogin = false }
+            )
+            return@MyDouyinLiteTheme
+        }
+
         Column(modifier = Modifier.fillMaxSize().background(DBackground)) {
             Box(modifier = Modifier.weight(1f)) {
                 when {
@@ -111,7 +123,7 @@ fun MainShell(repo: CoreRepository) {
                         }
                     )
                     selectedTab == 1 -> HistoryScreen(historyStore)
-                    else -> SettingsScreen(repo = repo)
+                    else -> SettingsScreen(repo = repo, onOpenLogin = { showLogin = true })
                 }
             }
             BottomTabBar(selectedTab) { tab ->
