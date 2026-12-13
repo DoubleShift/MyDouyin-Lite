@@ -419,10 +419,6 @@ impl DouyinClient {
         )
     }
 
-    pub fn has_session(&self) -> bool {
-        self.login.read().has_session
-    }
-
     pub fn logout(&self) -> Result<(), String> {
         let _ = std::fs::remove_file(&self.cookie_path);
         *self.login.write() = LoginState::default();
