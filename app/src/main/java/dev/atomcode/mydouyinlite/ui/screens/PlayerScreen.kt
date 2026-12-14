@@ -795,12 +795,16 @@ private fun ExoPlayerSurface(
         player.prepare()
     }
 
-    LaunchedEffect(isActive, player) {
-        if (isActive) player.play() else player.pause()
-    }
-
-    LaunchedEffect(isPlayingRequested, player) {
-        if (isPlayingRequested) player.play() else player.pause()
+    // 只有当前页会播放：预加载中的下一页只缓冲，不出声也不走时长
+    // （否则它会在后台播完，滑过去时停在最后一帧、不播也不自动跳走）
+    LaunchedEffect(isActive, isPlayingRequested, player) {
+        if (isActive && isPlayingRequested) {
+            // 播完自动跳到下一条后，再滑回来看的，从头重播
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+            player.play()
+        } else {
+            player.pause()
+        }
     }
 
     DisposableEffect(player) {
