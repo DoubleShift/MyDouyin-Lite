@@ -67,6 +67,8 @@ fun FeedScreen(
     var commentsOpen by remember { mutableStateOf(false) }
     var commentsVideo by remember { mutableStateOf<DyVideo?>(null) }
 
+    var emptyRounds by remember { mutableStateOf(0) }
+
     suspend fun load(reset: Boolean) {
         // 数据源是抖音电脑版“推荐”流：每次返回一批新推荐，可无限刷，且以竖屏为主
         var fresh: List<DyVideo> = emptyList()
@@ -80,16 +82,23 @@ fun FeedScreen(
             tries++
             if (fresh.size >= 6) break
         }
-        // 首屏一条竖屏都没有：退回“全部”频道，横屏也要
-        if (reset && fresh.isEmpty()) {
-            runCatching { repo.dyPicks(0, true) }
+        // 推荐流这轮没凑到竖屏：从“全部”频道补，横屏也要，保证刷得下去
+        if (fresh.isEmpty()) {
+            runCatching { repo.dyPicks(0, reset) }
                 .onSuccess { list ->
                     fresh = list.items.filter { v -> v.isVideoLike && seen.add(v.id) }
                 }
                 .onFailure { if (fresh.isEmpty()) throw it }
         }
-        if (reset) videos = fresh else videos = videos + fresh
-        if (fresh.isEmpty() && !reset) exhausted = true
+        if (reset) {
+            videos = fresh
+            emptyRounds = 0
+        } else {
+            videos = videos + fresh
+            // 连续两轮都空才算到底
+            if (fresh.isEmpty()) emptyRounds++ else emptyRounds = 0
+            if (emptyRounds >= 2) exhausted = true
+        }
     }
 
     LaunchedEffect(refreshKey) {
@@ -109,12 +118,14 @@ fun FeedScreen(
     val pagerState = rememberPagerState(initialPage = 0) { videos.size }
     val current = pagerState.currentPage
 
-    // 滑到倒数第 3 条就拉下一页
+    // 滑到倒数第 2 条就拉下一批；一轮没拉到就再试一轮
     LaunchedEffect(current, videos.size, exhausted) {
-        if (videos.isNotEmpty() && !exhausted && !loadingMore && current >= videos.size - 3) {
+        if (videos.isNotEmpty() && !exhausted && !loadingMore && current >= videos.size - 2) {
             loadingMore = true
             try {
+                val before = videos.size
                 load(reset = false)
+                if (videos.size == before && !exhausted) load(reset = false)
             } catch (_: Throwable) {
             } finally {
                 loadingMore = false
@@ -122,7 +133,7 @@ fun FeedScreen(
         }
     }
 
-    // 滑到最后一条又没有更多时，停留 3 秒自动刷新（被点赞过的不再出现）
+    // 滑到最后一条又没有更多时，停留 3 秒自动刷新
     LaunchedEffect(current, videos.size, exhausted, loadingMore) {
         if (exhausted && videos.isNotEmpty() && current == videos.lastIndex) {
             delay(3000)
