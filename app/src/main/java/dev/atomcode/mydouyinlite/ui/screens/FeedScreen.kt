@@ -86,7 +86,7 @@ fun FeedScreen(
         if (fresh.isEmpty()) {
             runCatching { repo.dyPicks(0, reset) }
                 .onSuccess { list ->
-                    fresh = list.items.filter { v -> v.isVideoLike && seen.add(v.id) }
+                    fresh = list.items.filter { v -> v.isShortLike && seen.add(v.id) }
                 }
                 .onFailure { if (fresh.isEmpty()) throw it }
         }

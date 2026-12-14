@@ -840,13 +840,32 @@ private fun RailItem(glyph: String, count: String, glyphColor: Color, onClick: (
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0x21FFFFFF))
+            // 深色半透明底 + 文字描边阴影，亮画面上也看得清
+            modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0x4D000000))
         ) {
-            Text(glyph, fontSize = 17.sp, color = glyphColor, fontWeight = FontWeight.Bold)
+            Text(
+                glyph,
+                fontSize = 17.sp,
+                color = glyphColor,
+                fontWeight = FontWeight.Bold,
+                style = androidx.compose.ui.text.TextStyle(shadow = railShadow)
+            )
         }
-        Text(count, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xDBFFFFFF))
+        Text(
+            count,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            style = androidx.compose.ui.text.TextStyle(shadow = railShadow)
+        )
     }
 }
+
+private val railShadow = androidx.compose.ui.graphics.Shadow(
+    color = Color.Black,
+    blurRadius = 4f,
+    offset = androidx.compose.ui.geometry.Offset(0f, 1f)
+)
 
 @Composable
 private fun GlassCircle(onClick: () -> Unit, content: @Composable () -> Unit) {

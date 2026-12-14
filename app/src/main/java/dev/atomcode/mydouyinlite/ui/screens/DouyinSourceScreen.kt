@@ -237,9 +237,14 @@ fun DouyinSourceScreen(
 internal val DyVideo.isVideoLike: Boolean
     get() = !isLive && playUrl.isNotBlank()
 
-// 适合全屏竖刷的：可播且是竖屏。优先用宽高；没有宽高时看比例标记（1080p/720p 是横屏，1280 等是竖屏）
+// 刷流补充来源用的：可播且不是超长视频（横竖屏不限）
+internal val DyVideo.isShortLike: Boolean
+    get() = isVideoLike && (durationMs <= 0 || durationMs <= 5 * 60_000)
+
+// 适合全屏竖刷的：可播、是竖屏、且不是超长视频（超过 5 分钟的不进刷流）。
+// 竖屏判断优先用宽高；没有宽高时看比例标记（1080p/720p 是横屏，1280 等是竖屏）
 internal val DyVideo.isFeedLike: Boolean
-    get() = isVideoLike && when {
+    get() = isVideoLike && (durationMs <= 0 || durationMs <= 5 * 60_000) && when {
         width > 0 && height > 0 -> height >= width
         ratio.isNotBlank() -> !ratio.endsWith("p")
         else -> true
